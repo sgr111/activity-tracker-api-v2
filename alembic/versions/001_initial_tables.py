@@ -32,7 +32,7 @@ def upgrade() -> None:
     op.create_index(
         "idx_events_payload", "events", ["payload"],
         postgresql_using="gin"
-    )
+    ) # gin is a PostgreSQL index type that is efficient for indexing composite values
 
     # ── events_audit table ─────────────────────────────────
     # The events_audit table is used for Change Data Capture (CDC) 
