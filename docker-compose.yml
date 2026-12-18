@@ -1,0 +1,36 @@
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: activity_tracker
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # PG18 image layout. On pg17 or older, mount /var/lib/postgresql/data instead.
+      - postgres_data:/var/lib/postgresql
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # -h 127.0.0.1 forces TCP, so this only passes once the real server is up,
+      # not the temporary socket-only server used while init scripts run.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d activity_tracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      # overrides the localhost URL from .env: inside the container the DB host is "db"
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/activity_tracker
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c "alembic upgrade head && uvicorn main:app --host 0.0.0.0 --port 8000"
+
+volumes:
+  postgres_data:
