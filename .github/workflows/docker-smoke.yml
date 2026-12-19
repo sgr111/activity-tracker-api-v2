@@ -25,7 +25,7 @@ jobs:
         run: docker compose up -d --build
 
       - name: Wait for the API
-        run: curl -fsS --retry 30 --retry-delay 2 --retry-connrefused http://localhost:8000/health
+        run: curl -fsS --retry 40 --retry-delay 3 --retry-all-errors --retry-connrefused http://localhost:8000/health
 
       - name: Smoke test (register + login hit the real DB)
         run: |
