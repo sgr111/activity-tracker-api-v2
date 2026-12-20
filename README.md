@@ -7,6 +7,9 @@
 ![Gemini](https://img.shields.io/badge/Gemini_AI-Free_Tier-4285F4?logo=google&logoColor=white)
 ![Groq](https://img.shields.io/badge/Groq-Fallback_Provider-F55036?logo=groq&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-58_passing-brightgreen?logo=pytest&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![Tests](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/tests.yml/badge.svg)](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/tests.yml)
+[![Docker smoke test](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/docker-smoke.yml/badge.svg)](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/docker-smoke.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > A production-style AI-powered backend built with FastAPI, PostgreSQL, pgvector, LangChain, and Google Gemini — with a Groq-primary/Gemini-fallback provider chain, every LLM call logged and versioned via a shared `llm-observability` package. Built with 100% free-tier AI — Gemini Flash, Groq (Llama/GPT-OSS), Gemini Embeddings, scikit-learn. No paid API required.
@@ -176,6 +179,19 @@ activity_tracker/
 ├── test_integration_update_audit.py # Real-API integration tests — update no-op + audit trigger (not mocked, run manually)
 ├── test_integration_cache.py        # Real-API integration tests — cache hit speed + auto-invalidation (not mocked, run manually)
 ├── test_integration_observability.py # Real-API integration tests — llm_calls rows actually get written (not mocked, run manually)
+│
+├── Dockerfile                       # App image: multi-stage build (no git at runtime), non-root user, HEALTHCHECK, runs uvicorn on 8000
+├── docker-compose.yml               # API + pgvector Postgres 18; app waits for DB healthcheck, runs migrations, then starts
+├── .dockerignore                    # Keeps venv, caches, .git, .env and local model pickles out of the image
+├── .env.example                     # Template of required environment variables (no real secrets)
+│
+├── docker/
+│   └── init.sql                     # Enables the pgvector extension on the DB container's first start
+│
+├── .github/
+│   └── workflows/
+│       ├── tests.yml                # CI: runs the 58-test pytest suite against a pgvector Postgres service container
+│       └── docker-smoke.yml         # CI: builds the stack and smoke-tests API + DB on every push/PR
 │
 └── migrations/
     └── init.sql                     # Human-readable schema reference
@@ -414,6 +430,56 @@ uvicorn main:app --reload
 
 Open **http://localhost:8000/docs** — Swagger UI with all endpoints.
 
+### Run with Docker (alternative to steps 1-4)
+
+No local Python or PostgreSQL setup needed — only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+cp .env.example .env        # then edit .env (see below)
+docker compose up --build
+```
+
+In `.env`, set `GEMINI_API_KEY`, `SECRET_KEY` and `POSTGRES_PASSWORD`. The password must be **alphanumeric only**, because it is embedded in the database URL. `DATABASE_URL` is overridden by `docker-compose.yml` so the app talks to the `db` container, so its value in `.env` is not used by Docker.
+
+Then open **http://localhost:8000/docs**.
+
+**What happens on `docker compose up`:**
+
+1. The `db` service starts from `pgvector/pgvector:pg18`. On a first start with an empty volume, `docker/init.sql` runs `CREATE EXTENSION vector`. A healthcheck (`pg_isready` over TCP) tells Compose when the real server is ready.
+2. The `app` service is built from the `Dockerfile` and starts only after the database is healthy.
+3. It runs `alembic upgrade head` (all migrations, including the `llm_calls` table) and then starts uvicorn on port 8000.
+
+The image is built in two stages: git is only needed to install the `llm-observability` package, so it stays in the build stage and is not part of the final image. The app runs as a non-root user, and a built-in `HEALTHCHECK` calls `/health`, so `docker compose ps` shows the container as `healthy` once the API is up.
+
+PostgreSQL is also published on `127.0.0.1:5433` (localhost only), so a local `psql` or GUI client can connect without clashing with a locally installed Postgres on 5432.
+
+```bash
+docker compose logs -f app     # follow the API logs
+docker compose down            # stop, keep the database data
+docker compose down -v         # stop and delete the database volume (fresh start)
+```
+
+> Note: `docker/init.sql` runs only when the data volume is empty. To re-run it, use `docker compose down -v` first.
+
+> Note: the trained anomaly model is saved inside the container at `models/anomaly_model.pkl`, not in a volume. It is lost when the container is recreated (`docker compose down` then `up`, or a rebuild), and scoring falls back to `anomaly_score: 0.0` until `POST /events/ai/anomaly/train` is called again.
+
+### Continuous integration
+
+Two GitHub Actions workflows run on every push to `main`, on every pull request, and manually from the Actions tab.
+
+**`.github/workflows/tests.yml` (pytest).** On a clean GitHub runner it starts a `pgvector/pgvector:pg18` Postgres service container, enables the `vector` extension, installs `requirements.txt` on Python 3.11 and runs the 58-test suite with `pytest`. The real-API integration tests (`test_integration_*.py`) need live Gemini/Groq keys and a running server, so they are not run in CI.
+
+**`.github/workflows/docker-smoke.yml` (Docker smoke test).** On a clean runner it:
+
+1. creates a throwaway `.env` with generated secrets (nothing real),
+2. builds and starts the full stack with `docker compose up -d --build`,
+3. waits for `GET /health` (retrying while migrations run),
+4. registers and logs in a test user, which exercises the API against the real database,
+5. checks that the pgvector extension, the `llm_calls` table and an Alembic version exist,
+6. prints the container logs on failure and always tears the stack down.
+
+See [Testing](#testing) for running the suite locally and the real-API integration tests.
+
 ---
 
 ## Configuration Management
@@ -584,7 +650,7 @@ training data, this caused inconsistent behavior. Fixed by switching to
 configured `contamination` rate. Caught by `test_integration_ai.py`.
 
 ### 4. Anomaly Model Requires Minimum 5 Events
-The IsolationForest model requires at least 5 events to train. New users with fewer than 5 events will receive a graceful fallback (`anomaly_score: 0.0, is_anomaly: false`) until the model is trained.
+The IsolationForest model requires at least 5 events to train. New users with fewer than 5 events will receive a graceful fallback (`anomaly_score: 0.0, is_anomaly: false`) until the model is trained. The trained model file (`models/anomaly_model.pkl`) is gitignored and, in Docker, lives in the container's filesystem, so it is lost when the container is recreated and has to be retrained.
 
 ### 5. Provider Model Names Change Frequently
 Both Google and Groq deprecate model names periodically. If you encounter a
@@ -708,6 +774,8 @@ pytest test_integration_update_audit.py -v  # Real-API: update no-op + audit tri
 pytest test_integration_cache.py -v         # Real-API: cache hit speed + auto-invalidation (server must be running)
 pytest test_integration_observability.py -v # Real-API: llm_calls logging checks (server must be running)
 pytest --cov=. --cov-report=html            # Test coverage report
+docker compose up --build                   # Build and run the API + pgvector Postgres in Docker
+docker compose down -v                      # Stop and delete containers + database volume
 psql -U postgres -d activity_tracker -c "SELECT project, feature, provider, model, latency_ms, success, created_at FROM llm_calls ORDER BY created_at DESC LIMIT 10;"  # Inspect recent LLM calls, incl. provider
 ```
 
