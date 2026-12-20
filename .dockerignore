@@ -2,6 +2,7 @@ venv
 .venv
 __pycache__
 *.pyc
+*.pk1
 .pytest_cache
 .env
 .git
