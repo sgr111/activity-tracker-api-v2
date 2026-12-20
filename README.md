@@ -191,7 +191,8 @@ activity_tracker/
 ├── .github/
 │   └── workflows/
 │       ├── tests.yml                # CI: runs the 58-test pytest suite against a pgvector Postgres service container
-│       └── docker-smoke.yml         # CI: builds the stack and smoke-tests API + DB on every push/PR
+│       ├── docker-smoke.yml         # CI: builds the stack and smoke-tests API + DB on every push/PR
+│       └── publish.yml              # CD: builds the image and pushes it to ghcr.io on every push to main
 │
 └── migrations/
     └── init.sql                     # Human-readable schema reference
@@ -463,9 +464,21 @@ docker compose down -v         # stop and delete the database volume (fresh star
 
 > Note: the trained anomaly model is saved inside the container at `models/anomaly_model.pkl`, not in a volume. It is lost when the container is recreated (`docker compose down` then `up`, or a rebuild), and scoring falls back to `anomaly_score: 0.0` until `POST /events/ai/anomaly/train` is called again.
 
+### Prebuilt image (GitHub Container Registry)
+
+Every merge to `main` publishes the image, so it can be pulled without cloning the repo or building it:
+
+```bash
+docker pull ghcr.io/sgr111/activity-tracker-api-v2:latest
+```
+
+`latest` is the newest build of `main`. A `sha-<short commit>` tag (for example `sha-a71b711`) pins one exact version and can be used to roll back.
+
+The image contains only the API. It still needs a PostgreSQL database with the pgvector extension, the environment variables from `.env.example` (`SECRET_KEY`, `GEMINI_API_KEY`, `DATABASE_URL`) and `alembic upgrade head` before the server starts, exactly as `docker-compose.yml` does. To run everything together, use Docker Compose as described above.
+
 ### Continuous integration
 
-Two GitHub Actions workflows run on every push to `main`, on every pull request, and manually from the Actions tab.
+Three GitHub Actions workflows are set up. `tests.yml` and `docker-smoke.yml` run on every push to `main`, on every pull request, and manually from the Actions tab. `publish.yml` runs on pushes to `main` and manually.
 
 **`.github/workflows/tests.yml` (pytest).** On a clean GitHub runner it starts a `pgvector/pgvector:pg18` Postgres service container, enables the `vector` extension, installs `requirements.txt` on Python 3.11 and runs the 58-test suite with `pytest`. The real-API integration tests (`test_integration_*.py`) need live Gemini/Groq keys and a running server, so they are not run in CI.
 
@@ -477,6 +490,8 @@ Two GitHub Actions workflows run on every push to `main`, on every pull request,
 4. registers and logs in a test user, which exercises the API against the real database,
 5. checks that the pgvector extension, the `llm_calls` table and an Alembic version exist,
 6. prints the container logs on failure and always tears the stack down.
+
+**`.github/workflows/publish.yml` (publish image).** On every push to `main` (not on pull requests, so nothing is published from forks) it logs in to GitHub Container Registry with the built-in `GITHUB_TOKEN`, builds the image and pushes it as `ghcr.io/sgr111/activity-tracker-api-v2`, tagged `latest` and `sha-<commit>`. Image layers are cached between runs.
 
 See [Testing](#testing) for running the suite locally and the real-API integration tests.
 
