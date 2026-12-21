@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 from typing import Any
 
-MODEL_PATH = "models/anomaly_model.pkl"
+MODEL_PATH = os.getenv("ANOMALY_MODEL_PATH", "models/anomaly_model.pkl")
 
 
 # --- Feature extraction -----------------------------------
@@ -75,7 +75,7 @@ def train_model(events: list[dict]) -> dict:
     if len(events) < 5:
         raise ValueError("Need at least 5 events to train the anomaly model.")
 
-    os.makedirs("models", exist_ok=True)
+    os.makedirs(os.path.dirname(MODEL_PATH) or ".", exist_ok=True)
 
     df = extract_features(events)
 

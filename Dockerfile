@@ -21,9 +21,14 @@ WORKDIR /app
 # Installed packages only (no git, no pip cache)
 COPY --from=builder /install /usr/local
 
-# Run as a non-root user; /app is owned by it so the app can write files if it needs to
+# Run as a non-root user; /app is owned by it so the app can write files if it needs to.
+# /data holds the trained anomaly model. It is created here, owned by appuser, so that a
+# named volume mounted on it is writable by the non-root user.
 RUN useradd --create-home --uid 10001 appuser \
-    && chown appuser:appuser /app
+    && chown appuser:appuser /app \
+    && mkdir /data \
+    && chown appuser:appuser /data
+ENV ANOMALY_MODEL_PATH=/data/anomaly_model.pkl
 COPY --chown=appuser:appuser . .
 USER appuser
 
