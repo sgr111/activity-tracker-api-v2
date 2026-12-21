@@ -20,11 +20,11 @@ bearer = HTTPBearer(auto_error=False)
 
 # --- Password helpers (bcrypt direct — avoids passlib Windows bug) -----------
 def hash_password(plain: str) -> str:
-    return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(plain.encode("utf-8")[:72], bcrypt.gensalt()).decode("utf-8")  # bcrypt 5 rejects >72 bytes; truncating keeps the 4.x behaviour
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    return bcrypt.checkpw(plain.encode("utf-8")[:72], hashed.encode("utf-8"))
 
 
 # --- JWT helpers -------------------------------------------------------
