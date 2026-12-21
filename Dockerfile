@@ -1,7 +1,7 @@
 # ---------- Stage 1: builder ----------
 # git is needed only to install llm-observability (git+https in requirements.txt).
 # Every other dependency installs from prebuilt wheels, so no compiler is needed.
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.11-slim-trixie AS builder
 WORKDIR /build
 
 RUN apt-get update && apt-get install -y --no-install-recommends git \
@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # ---------- Stage 2: runtime ----------
 # Same base as the builder, so the installed packages match the Python version.
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 WORKDIR /app
