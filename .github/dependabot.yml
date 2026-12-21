@@ -10,9 +10,16 @@ updates:
       timezone: "Asia/Kolkata"
     open-pull-requests-limit: 5
     groups:
-      python-minor-and-patch:
+      # These libraries limit each others versions, so they must move together.
+      ai-stack:
+        patterns:
+          - "langchain*"
+          - "openai"
         update-types:
           - "minor"
+          - "patch"
+      python-patch:
+        update-types:
           - "patch"
     ignore:
       # A pickled IsolationForest must load under the same scikit-learn version,
