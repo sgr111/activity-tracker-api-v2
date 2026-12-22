@@ -23,7 +23,7 @@ jobs:
 
       # Pinned to the full commit of v0.35.0, the release the vendor confirmed safe after the
       # March 2026 tag-hijacking incident (CVE-2026-33634). Never switch this to a version tag.
-      - name: Scan the image with Trivy (report only)
+      - name: Scan the image with Trivy (full HIGH/CRITICAL report, never fails)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: scan-target:ci
@@ -33,12 +33,22 @@ jobs:
           exit-code: "0"
 
       - name: Show the report
-        if: always()
         run: |
           cat trivy-report.txt
           {
-            echo '## Trivy report (HIGH and CRITICAL, report only)'
+            echo '## Trivy report (HIGH and CRITICAL)'
             echo '```'
             cat trivy-report.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Gate: fail only on CRITICAL findings that have a fix available. Unfixed ones stay
+      # visible in the report above but cannot be acted on, so they must not block merges.
+      - name: Gate - fail on CRITICAL findings that have a fix
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: scan-target:ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
