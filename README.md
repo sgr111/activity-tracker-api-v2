@@ -6,10 +6,11 @@
 ![pgvector](https://img.shields.io/badge/pgvector-0.8.2-orange?logo=postgresql&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini_AI-Free_Tier-4285F4?logo=google&logoColor=white)
 ![Groq](https://img.shields.io/badge/Groq-Fallback_Provider-F55036?logo=groq&logoColor=white)
-![pytest](https://img.shields.io/badge/pytest-58_passing-brightgreen?logo=pytest&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-64_passing-brightgreen?logo=pytest&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 [![Tests](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/tests.yml/badge.svg)](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/tests.yml)
 [![Docker smoke test](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/docker-smoke.yml/badge.svg)](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/docker-smoke.yml)
+[![Image vulnerability scan](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/image-scan.yml/badge.svg)](https://github.com/sgr111/activity-tracker-api-v2/actions/workflows/image-scan.yml)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > A production-style AI-powered backend built with FastAPI, PostgreSQL, pgvector, LangChain, and Google Gemini — with a Groq-primary/Gemini-fallback provider chain, every LLM call logged and versioned via a shared `llm-observability` package. Built with 100% free-tier AI — Gemini Flash, Groq (Llama/GPT-OSS), Gemini Embeddings, scikit-learn. No paid API required.
@@ -20,7 +21,7 @@
 - Five AI features on top: natural language to SQL search, pgvector semantic search, automatic IsolationForest anomaly detection, and a full RAG pipeline grounding answers in real event data with zero hallucination. The three LLM-calling features (NL search, summarisation, RAG) are built as LangChain chains, with a custom retriever preserving an exact-scan pgvector query the project deliberately relies on (see Known Limitations #1).
 - Each chain calls **Groq first, Gemini as automatic fallback** (`groq_llm.with_fallbacks([gemini_llm])`) — Groq is optional; with no `GROQ_API_KEY` set, the chains run Gemini-only with no behavior change. Every call is logged through **`llm-observability`** — a shared, separately-versioned package (`sgr111/llm-observability`) also used across this author's other projects — with **which provider actually served the call** tracked per row, not just assumed.
 - Prompts are versioned via a YAML registry rather than hardcoded strings, and every call — project, feature, provider, prompt version, latency, success/failure — lands in an `llm_calls` table for later analysis.
-- Configuration centralized via pydantic-settings (fails loudly instead of an insecure default — `SECRET_KEY`, `GEMINI_API_KEY`, and `DATABASE_URL` are all required, no fallback), updates are change-aware end to end, and the project is covered by a 58-test mocked suite plus a 3-test ANN-regression suite plus real-API integration suites — one of which caught and verified the fix for a real anomaly-detection threshold bug found during manual testing.
+- Configuration centralized via pydantic-settings (fails loudly instead of an insecure default — `SECRET_KEY`, `GEMINI_API_KEY`, and `DATABASE_URL` are all required, no fallback), updates are change-aware end to end, and the project is covered by a 64-test suite (61 mocked + 3 ANN-regression) plus real-API integration suites — one of which caught and verified the fix for a real anomaly-detection threshold bug found during manual testing.
 
 ---
 
@@ -83,7 +84,7 @@
 - **RAG Pipeline** — grounded Q&A from your real event data, zero hallucination
 - **Centralized Config** — validated, required settings via `pydantic-settings`, no scattered `os.getenv()`, no insecure fallbacks
 - **In-Memory Caching** — LRU+TTL cache on NL-to-SQL and summarisation endpoints; same question never re-hits the LLM within the TTL window, with automatic invalidation on data changes
-- **pytest** — 58-test mocked suite + 3-test ANN-regression suite covering auth, CRUD, AI endpoints, security, provider fallback, and retrieval architecture
+- **pytest** — 64-test suite (61 mocked + 3 ANN-regression) covering auth, CRUD, AI endpoints, security, provider fallback, and retrieval architecture
 
 ---
 
@@ -107,7 +108,7 @@ This is an **user activity tracking API** where authenticated users log events (
 |---------|-----------|--------------|
 | **Flexible Event Storage** | PostgreSQL JSONB + GIN index | Store any event shape without schema changes |
 | **Automatic Audit Trail** | PostgreSQL CDC Triggers | Every INSERT/UPDATE/DELETE logged automatically at DB level, skipping true no-op updates |
-| **JWT Authentication** | python-jose + bcrypt | Register, login, protected routes, per-user data scoping |
+| **JWT Authentication** | PyJWT (HS256) + bcrypt | Register, login, protected routes, per-user data scoping |
 | **Per-User Rate Limiting** | SlowAPI | Each user gets their own rate limit bucket via JWT identity |
 | **Async HTTP Enrichment** | httpx | Every new event enriched via external API call on insert |
 | **Versioned Migrations** | Alembic | Full schema version control with upgrade/downgrade (7 migrations) |
@@ -173,6 +174,7 @@ activity_tracker/
 │   ├── test_audit.py                # CDC audit trail tests
 │   ├── test_ai.py                   # AI endpoint tests, incl. TestGroqGeminiFallback
 │   ├── test_security.py             # JWT + ownership scoping tests
+│   ├── test_jwt_tokens.py           # Valid, expired, tampered, forged and alg=none token behaviour
 │   └── test_ann_regression.py       # Guards against reintroducing an ANN-index pgvector retriever
 │
 ├── test_integration_ai.py           # Real-API integration tests — Gemini + anomaly (not mocked, run manually)
@@ -180,8 +182,8 @@ activity_tracker/
 ├── test_integration_cache.py        # Real-API integration tests — cache hit speed + auto-invalidation (not mocked, run manually)
 ├── test_integration_observability.py # Real-API integration tests — llm_calls rows actually get written (not mocked, run manually)
 │
-├── Dockerfile                       # App image: multi-stage build (no git at runtime), non-root user, HEALTHCHECK, runs uvicorn on 8000
-├── docker-compose.yml               # API + pgvector Postgres 18; app waits for DB healthcheck, runs migrations, then starts
+├── Dockerfile                       # App image on python:3.11-slim-trixie (Debian 13): multi-stage (no git at runtime), non-root user, /data for the anomaly model, HEALTHCHECK, uvicorn on 8000
+├── docker-compose.yml               # API + pgvector Postgres 18; app waits for DB healthcheck, runs migrations, then starts; named volume keeps the anomaly model
 ├── .dockerignore                    # Keeps venv, caches, .git, .env and local model pickles out of the image
 ├── .env.example                     # Template of required environment variables (no real secrets)
 │
@@ -189,9 +191,11 @@ activity_tracker/
 │   └── init.sql                     # Enables the pgvector extension on the DB container's first start
 │
 ├── .github/
+│   ├── dependabot.yml               # Weekly update PRs for pip packages, the Docker base image and GitHub Actions
 │   └── workflows/
-│       ├── tests.yml                # CI: runs the 58-test pytest suite against a pgvector Postgres service container
+│       ├── tests.yml                # CI: runs the 64-test pytest suite against a pgvector Postgres service container
 │       ├── docker-smoke.yml         # CI: builds the stack and smoke-tests API + DB on every push/PR
+│       ├── image-scan.yml           # CI: Trivy scan of the built image; fails on fixable CRITICAL findings
 │       └── publish.yml              # CD: builds the image and pushes it to ghcr.io on every push to main
 │
 └── migrations/
@@ -450,19 +454,19 @@ Then open **http://localhost:8000/docs**.
 2. The `app` service is built from the `Dockerfile` and starts only after the database is healthy.
 3. It runs `alembic upgrade head` (all migrations, including the `llm_calls` table) and then starts uvicorn on port 8000.
 
-The image is built in two stages: git is only needed to install the `llm-observability` package, so it stays in the build stage and is not part of the final image. The app runs as a non-root user, and a built-in `HEALTHCHECK` calls `/health`, so `docker compose ps` shows the container as `healthy` once the API is up.
+The image is based on `python:3.11-slim-trixie` (Debian 13) and is built in two stages: git is only needed to install the `llm-observability` package, so it stays in the build stage and is not part of the final image. The app runs as a non-root user, and a built-in `HEALTHCHECK` calls `/health`, so `docker compose ps` shows the container as `healthy` once the API is up.
 
 PostgreSQL is also published on `127.0.0.1:5433` (localhost only), so a local `psql` or GUI client can connect without clashing with a locally installed Postgres on 5432.
 
 ```bash
 docker compose logs -f app     # follow the API logs
 docker compose down            # stop, keep the database data
-docker compose down -v         # stop and delete the database volume (fresh start)
+docker compose down -v         # stop and delete the database and model volumes (fresh start)
 ```
 
 > Note: `docker/init.sql` runs only when the data volume is empty. To re-run it, use `docker compose down -v` first.
 
-> Note: the trained anomaly model is saved inside the container at `models/anomaly_model.pkl`, not in a volume. It is lost when the container is recreated (`docker compose down` then `up`, or a rebuild), and scoring falls back to `anomaly_score: 0.0` until `POST /events/ai/anomaly/train` is called again.
+> Note: the trained anomaly model is saved to the path in `ANOMALY_MODEL_PATH`. The image sets it to `/data/anomaly_model.pkl` and `docker-compose.yml` mounts the named volume `model_data` there, so the model survives `docker compose down` and rebuilds. `docker compose down -v` deletes that volume too, and scoring then falls back to `anomaly_score: 0.0` until `POST /events/ai/anomaly/train` is called again. Outside Docker the default path is `models/anomaly_model.pkl`. On a hosting platform the same path needs a persistent disk, or the model is lost on every restart.
 
 ### Prebuilt image (GitHub Container Registry)
 
@@ -478,9 +482,9 @@ The image contains only the API. It still needs a PostgreSQL database with the p
 
 ### Continuous integration
 
-Three GitHub Actions workflows are set up. `tests.yml` and `docker-smoke.yml` run on every push to `main`, on every pull request, and manually from the Actions tab. `publish.yml` runs on pushes to `main` and manually.
+Four GitHub Actions workflows are set up. `tests.yml`, `docker-smoke.yml` and `image-scan.yml` run on every push to `main`, on every pull request and manually from the Actions tab (`image-scan.yml` also runs every Monday). `publish.yml` runs on pushes to `main` and manually.
 
-**`.github/workflows/tests.yml` (pytest).** On a clean GitHub runner it starts a `pgvector/pgvector:pg18` Postgres service container, enables the `vector` extension, installs `requirements.txt` on Python 3.11 and runs the 58-test suite with `pytest`. The real-API integration tests (`test_integration_*.py`) need live Gemini/Groq keys and a running server, so they are not run in CI.
+**`.github/workflows/tests.yml` (pytest).** On a clean GitHub runner it starts a `pgvector/pgvector:pg18` Postgres service container, enables the `vector` extension, installs `requirements.txt` on Python 3.11 and runs the 64-test suite with `pytest`. The real-API integration tests (`test_integration_*.py`) need live Gemini/Groq keys and a running server, so they are not run in CI.
 
 **`.github/workflows/docker-smoke.yml` (Docker smoke test).** On a clean runner it:
 
@@ -491,9 +495,27 @@ Three GitHub Actions workflows are set up. `tests.yml` and `docker-smoke.yml` ru
 5. checks that the pgvector extension, the `llm_calls` table and an Alembic version exist,
 6. prints the container logs on failure and always tears the stack down.
 
+**`.github/workflows/image-scan.yml` (image vulnerability scan).** Builds the image and scans it with Trivy (operating system and Python packages). The full HIGH/CRITICAL report is written to the run summary and never fails the build. A second step fails the run only for **CRITICAL findings that already have a fix available**: findings without a fix cannot be acted on, so they stay visible in the report but do not block merges. The weekly run shows newly published vulnerabilities without any code change. The Trivy action is pinned to a full commit hash (v0.35.0) because the tags of that action were hijacked in March 2026 (CVE-2026-33634), and the job has read-only permissions.
+
 **`.github/workflows/publish.yml` (publish image).** On every push to `main` (not on pull requests, so nothing is published from forks) it logs in to GitHub Container Registry with the built-in `GITHUB_TOKEN`, builds the image and pushes it as `ghcr.io/sgr111/activity-tracker-api-v2`, tagged `latest` and `sha-<commit>`. Image layers are cached between runs.
 
+**Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for outdated Python packages, the Docker base image and GitHub Actions versions. The interdependent AI libraries (`langchain*`, `openai`) are grouped, other packages are grouped by patch updates, and Python version and `scikit-learn` minor/major updates are ignored on purpose (a saved anomaly model must be loaded by the same scikit-learn version that trained it). Every Dependabot pull request runs the same CI workflows, so a red check means the update would break the project.
+
 See [Testing](#testing) for running the suite locally and the real-API integration tests.
+
+### Security status
+
+Trivy findings (HIGH and CRITICAL) before and after the hardening work in this repository:
+
+| | First scan | Now |
+|---|---|---|
+| Operating system packages | 79 (2 CRITICAL) on `python:3.11-slim-bookworm` | 51 (0 CRITICAL) on `python:3.11-slim-trixie` |
+| Python packages | 8 (2 CRITICAL) | 5 (0 CRITICAL) |
+| **Total** | **87 (4 CRITICAL)** | **56 (0 CRITICAL)** |
+
+What changed: the base image moved from Debian 12 (which left regular security support in July 2026) to Debian 13; `python-jose` (CRITICAL algorithm-confusion findings, one of them without a fix) was replaced by PyJWT with the same HS256 tokens, which also removed `ecdsa`; `bcrypt` was upgraded to 5 with an explicit 72-byte password limit so long passwords keep their previous behaviour; the other packages were updated through Dependabot.
+
+Known and accepted: the 51 Debian findings have no fixed package yet and clear when Debian ships fixes and the image is rebuilt. The 5 Python findings all have fixes available: 3 in `starlette` (needs a FastAPI upgrade, planned as a separate change) and 2 in copies of `jaraco.context` and `wheel` bundled inside `setuptools`.
 
 ---
 
@@ -569,15 +591,16 @@ pip install pytest-cov
 pytest --cov=. --cov-report=html
 ```
 
-### Test suite breakdown — 58 tests
+### Test suite breakdown — 64 tests
 
 | File | Tests | What It Covers |
 |------|-------|----------------|
 | `test_auth.py` | 12 | Register, login, JWT token, duplicate email, missing fields |
-| `test_events.py` | 18 | CRUD operations, JSONB filtering, payload merge, 404 handling |
+| `test_events.py` | 17 | CRUD operations, JSONB filtering, payload merge, 404 handling |
 | `test_audit.py` | 7 | CDC audit trail endpoints, operation filtering, limit |
-| `test_ai.py` | 12 | NL search, summary, anomaly detection, non-SELECT SQL blocking, health, **Groq→Gemini fallback (2 tests)** |
+| `test_ai.py` | 13 | NL search, summary, anomaly detection, non-SELECT SQL blocking, health, **Groq→Gemini fallback (2 tests)** |
 | `test_security.py` | 6 | JWT expiry, no-token rejection, owner_id data scoping |
+| `test_jwt_tokens.py` | 6 | Valid, independently signed, expired, tampered, wrong-key and `alg=none` tokens (every bad token must return 401, never 500) |
 | `test_ann_regression.py` | 3 | No ANN index on `events.embedding`; retriever's query plan is a sequential scan; retriever class isn't LangChain's default PGVector retriever |
 
 <details>
@@ -665,7 +688,7 @@ training data, this caused inconsistent behavior. Fixed by switching to
 configured `contamination` rate. Caught by `test_integration_ai.py`.
 
 ### 4. Anomaly Model Requires Minimum 5 Events
-The IsolationForest model requires at least 5 events to train. New users with fewer than 5 events will receive a graceful fallback (`anomaly_score: 0.0, is_anomaly: false`) until the model is trained. The trained model file (`models/anomaly_model.pkl`) is gitignored and, in Docker, lives in the container's filesystem, so it is lost when the container is recreated and has to be retrained.
+The IsolationForest model requires at least 5 events to train. New users with fewer than 5 events will receive a graceful fallback (`anomaly_score: 0.0, is_anomaly: false`) until the model is trained. The trained model file is gitignored. In Docker it is stored in the `model_data` volume (`/data`, set through `ANOMALY_MODEL_PATH`), so it survives container rebuilds, but not `docker compose down -v` or a host without a persistent disk; retrain with `POST /events/ai/anomaly/train`.
 
 ### 5. Provider Model Names Change Frequently
 Both Google and Groq deprecate model names periodically. If you encounter a
@@ -755,7 +778,7 @@ Alembic           — Schema version control (7 migrations)
 SQLAlchemy ORM    — CRUD + auth routes
 asyncpg           — AI routes (pgvector operators)
 SQLAlchemy (async)— Dedicated engine for LLM call logging (core/database_logging.py)
-JWT + bcrypt      — Authentication
+PyJWT + bcrypt    — Authentication
 SlowAPI           — Per-user rate limiting
 httpx             — Async payload enrichment
 LangChain         — chain/retriever framework wrapping all LLM calls (custom ExactScanPgVectorRetriever for RAG)
@@ -768,7 +791,7 @@ scikit-learn      — IsolationForest anomaly detection
 joblib            — ML model serialisation
 pydantic-settings — Centralized, validated, required environment configuration (core/config.py)
 local_cache       — In-memory LRU+TTL cache (OrderedDict); Upstash Redis version also drafted for easy swap
-pytest            — 58-test suite (55 mocked: auth/CRUD/AI/security/fallback + 3 ANN-regression)
+pytest            — 64-test suite (61 mocked: auth/CRUD/AI/security/JWT/fallback + 3 ANN-regression)
 ```
 
 </details>
@@ -782,7 +805,7 @@ uvicorn main:app --reload                   # Start server
 alembic upgrade head                        # Apply all migrations (incl. llm_calls table)
 alembic downgrade -1                        # Rollback one migration
 alembic history --verbose                   # See migration history
-pytest                                      # Run full test suite (58 tests)
+pytest                                      # Run full test suite (64 tests)
 pytest -v                                   # Verbose test output
 pytest test_integration_ai.py -v            # Real-API: LLM + anomaly checks (server must be running)
 pytest test_integration_update_audit.py -v  # Real-API: update no-op + audit trigger (server must be running)
